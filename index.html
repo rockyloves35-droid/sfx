@@ -23,18 +23,24 @@ iframe{border:0;width:100%;height:100%;display:block}
 <script>
 (function () {
   const q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
-  let rid = q.get('r') || '';
-  try { if (rid) localStorage.setItem('sfxRid', rid); else rid = localStorage.getItem('sfxRid') || ''; } catch (e) {}
+  let rid = q.get('r') || '', mode = q.get('m') || '';
+  try {
+    if (q.get('reset')) { localStorage.removeItem('sfxRid'); localStorage.removeItem('sfxMode'); }
+    if (rid) { localStorage.setItem('sfxRid', rid); localStorage.removeItem('sfxMode'); }
+    else if (mode) { localStorage.setItem('sfxMode', mode); localStorage.removeItem('sfxRid'); }
+    else { rid = localStorage.getItem('sfxRid') || ''; mode = localStorage.getItem('sfxMode') || ''; }
+  } catch (e) {}
   const bar = (t, err) => { const b = $('bar'); if (!t) { b.style.display = 'none'; return; } b.textContent = t; b.className = err ? 'err' : ''; b.style.display = 'block'; };
   if (typeof SFX_APP === 'undefined' || !/^https:\/\/script\.google(usercontent)?\.com\//.test(SFX_APP)) {
     $('app').style.display = 'none'; $('msg').style.display = 'block';
     $('msg').innerHTML = '⚙️ config.js లో Apps Script Web app లింక్ ఇంకా పెట్టలేదు. ఓనర్‌కి చెప్పండి.'; return;
   }
-  if (!rid) {
+  if (!rid && !mode) {
     $('app').style.display = 'none'; $('msg').style.display = 'block';
-    $('msg').innerHTML = '🔗 ఓనర్ పంపిన మీ లింక్‌తో (చివర <b>?r=మీ ID</b> ఉన్నది) ఒకసారి తెరవండి. తర్వాత ఈ ఐకాన్ నుంచే తెరవచ్చు.'; return;
+    $('msg').innerHTML = '🔗 ఓనర్ పంపిన మీ లింక్‌తో ఒకసారి తెరవండి (రైడర్: చివర <b>?r=మీ ID</b> · ఆపరేటర్: <b>?m=op</b> · ఓనర్: <b>?m=owner</b>). తర్వాత ఈ ఐకాన్ నుంచే తెరవచ్చు.'; return;
   }
-  $('app').src = SFX_APP + (SFX_APP.indexOf('?') >= 0 ? '&' : '?') + 'r=' + encodeURIComponent(rid);
+  const qs = rid ? 'r=' + encodeURIComponent(rid) : 'm=' + encodeURIComponent(mode);
+  $('app').src = SFX_APP + (SFX_APP.indexOf('?') >= 0 ? '&' : '?') + qs;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (q.get('shared')) history.replaceState(null, '', location.pathname);
 
