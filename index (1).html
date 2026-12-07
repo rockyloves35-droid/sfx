@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="te">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>నా పని – Shadowfax</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="icon-192.png">
+<style>
+html,body{margin:0;height:100%;background:#eef2ff;font-family:system-ui,sans-serif}
+iframe{border:0;width:100%;height:100%;display:block}
+#bar{position:fixed;left:8px;right:8px;bottom:8px;background:#111827;color:#fff;padding:10px 12px;border-radius:12px;font-size:14px;display:none;z-index:9;box-shadow:0 4px 16px rgba(0,0,0,.3)}
+#bar.err{background:#b91c1c}
+#msg{padding:28px 20px;line-height:1.7;font-size:16px;display:none}
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<div id="msg"></div>
+<iframe id="app" allow="geolocation; clipboard-read; clipboard-write"></iframe>
+<div id="bar"></div>
+<script>
+(function () {
+  const q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+  let rid = q.get('r') || '', mode = q.get('m') || '';
+  try {
+    if (q.get('reset')) { localStorage.removeItem('sfxRid'); localStorage.removeItem('sfxMode'); }
+    if (rid) { localStorage.setItem('sfxRid', rid); localStorage.removeItem('sfxMode'); }
+    else if (mode) { localStorage.setItem('sfxMode', mode); localStorage.removeItem('sfxRid'); }
+    else { rid = localStorage.getItem('sfxRid') || ''; mode = localStorage.getItem('sfxMode') || ''; }
+  } catch (e) {}
+  const bar = (t, err) => { const b = $('bar'); if (!t) { b.style.display = 'none'; return; } b.textContent = t; b.className = err ? 'err' : ''; b.style.display = 'block'; };
+  if (typeof SFX_APP === 'undefined' || !/^https:\/\/script\.google(usercontent)?\.com\//.test(SFX_APP)) {
+    $('app').style.display = 'none'; $('msg').style.display = 'block';
+    $('msg').innerHTML = '⚙️ config.js లో Apps Script Web app లింక్ ఇంకా పెట్టలేదు. ఓనర్‌కి చెప్పండి.'; return;
+  }
+  if (!rid && !mode) {
+    $('app').style.display = 'none'; $('msg').style.display = 'block';
+    $('msg').innerHTML = '🔗 ఓనర్ పంపిన మీ లింక్‌తో ఒకసారి తెరవండి (రైడర్: చివర <b>?r=మీ ID</b> · ఆపరేటర్: <b>?m=op</b> · ఓనర్: <b>?m=owner</b>). తర్వాత ఈ ఐకాన్ నుంచే తెరవచ్చు.'; return;
+  }
+  const qs = rid ? 'r=' + encodeURIComponent(rid) : 'm=' + encodeURIComponent(mode);
+  $('app').src = SFX_APP + (SFX_APP.indexOf('?') >= 0 ? '&' : '?') + qs;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (q.get('shared')) history.replaceState(null, '', location.pathname);
+
+  /* లొకేషన్ (Share చేసిన క్షణంలో) */
+  let GEO = null;
+  const geo = () => new Promise(res => {
+    if (GEO && Date.now() - GEO.at < 120000) return res(GEO);
+    try { navigator.geolocation.getCurrentPosition(p => { GEO = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy), at: Date.now() }; res(GEO); }, () => res(null), { timeout: 8000, maximumAge: 60000, enableHighAccuracy: true }); } catch (e) { res(null); }
+  });
+  const small = blob => new Promise((res, rej) => {
+    const u = URL.createObjectURL(blob), im = new Image();
+    im.onload = () => { const k = Math.min(1, 2000 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.88).split(',')[1]); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('ఫోటో తెరవలేదు')); }; im.src = u;
+  });
+
+  /* యాప్ (iframe) సిద్ధమైతే దాచిన ఫోటోలు ఒక్కొక్కటిగా పంపు */
+  let SRC = null, BUSY = false, WAIT = null;
+  async function pump() {
+    if (!SRC || BUSY || !('caches' in window)) return;
+    const c = await caches.open('sfx-share'), keys = (await c.keys()).filter(k => k.url.indexOf('/shot/') >= 0);
+    if (!keys.length) { bar(''); return; }
+    if (!navigator.onLine) { bar('📶 నెట్ లేదు – ' + keys.length + ' స్క్రీన్‌షాట్(లు) ఫోన్‌లో దాచాం, నెట్ రాగానే పంపుతాం'); return; }
+    BUSY = true;
+    /* ఒకే షేర్‌లో వచ్చినవన్నీ (shot/<bid>_<n>) ఒకేసారి పంపు – యాప్ వాటిని జత చేస్తుంది */
+    const bidOf = k => (k.url.split('/shot/')[1] || '').split('_')[0], bid = bidOf(keys[0]), grp = keys.filter(k => bidOf(k) === bid).slice(0, 6);
+    try {
+      bar('📷 ' + grp.length + ' స్క్రీన్‌షాట్' + (grp.length > 1 ? 'లు' : '') + ' పంపుతోంది…' + (keys.length > grp.length ? ' (మొత్తం ' + keys.length + ')' : ''));
+      const g = await geo(), items = [];
+      for (const k of grp) { try { const r = await c.match(k), blob = await r.blob(); items.push({ b64: await small(blob), lm: +(r.headers.get('x-lm') || Date.now()) }); } catch (e) { await c.delete(k); } }
+      if (!items.length) { BUSY = false; return pump(); }
+      const ok = await new Promise(res => { WAIT = { id: bid, res }; SRC.postMessage({ type: 'sfx-shots', id: bid, items, lat: g ? g.lat : null, lng: g ? g.lng : null, acc: g ? g.acc : null }, '*'); setTimeout(() => { if (WAIT && WAIT.id === bid) { WAIT = null; res(false); } }, 300000); });
+      if (ok) { for (const k of grp) await c.delete(k); BUSY = false; bar(''); return pump(); }
+      bar('⚠️ పంపలేకపోయాం – యాప్‌లో లాగిన్ అయ్యారా? మళ్ళీ ట్రై చేస్తాం', true);
+    } catch (e) { for (const k of grp) await c.delete(k); bar('⚠️ ' + (e.message || e), true); }
+    BUSY = false;
+  }
+  window.addEventListener('message', e => {
+    const m = e.data; if (!m || typeof m !== 'object') return;
+    if (!/(\.googleusercontent\.com|script\.google\.com)$/.test(new URL(e.origin).hostname)) return;
+    if (m.type === 'sfx-ready') { SRC = e.source; pump(); }
+    if (m.type === 'sfx-done' && WAIT && WAIT.id === m.id) { const w = WAIT; WAIT = null; w.res(!!m.ok); if (!m.ok && m.err === 'login') bar('🔐 ముందు PIN తో లాగిన్ అవ్వండి', true); }
+  });
+  window.addEventListener('online', pump);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pump(); });
+})();
+</script>
+</body>
+</html>
